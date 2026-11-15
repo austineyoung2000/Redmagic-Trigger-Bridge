@@ -88,12 +88,13 @@ done
 
 [ -e "$STOP_FILE" ] && exit 0
 
+# Clear stale ownership before Toolbox can request activation this boot.
+rm -f "$ACTIVE_FILE"
+
 # Independent from backend ownership: also useful on stock Native TGK.
 sh "$MODDIR/toolbox-boot.sh" &
 # Independent listener supervision also works with stock Native TGK.
 sh "$MODDIR/notification-supervisor.sh" &
-
-rm -f "$ACTIVE_FILE"
 
 rotate_log
 rotation_watcher &
