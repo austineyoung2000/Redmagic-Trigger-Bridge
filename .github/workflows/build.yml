@@ -2,7 +2,7 @@ name: Build trigger bridge module
 
 on:
   push:
-    branches: [main, test/boot-restoration]
+    branches: [main, test/boot-restoration, test/boot-recovery-2026]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
