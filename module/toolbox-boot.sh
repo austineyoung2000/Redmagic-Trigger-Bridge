@@ -21,7 +21,8 @@ mkdir -p "$STATE_DIR"
 # Keep a bounded, per-boot delivery trace. Delivery is not service verification.
 boot_id="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
 printf '%s boot=%s helper started after user unlock\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$boot_id" > "$LOG_FILE"
-# Bounded retries; no permanent package/settings polling after startup.
+# A 202 result acknowledges receiver scheduling, not successful hardware writes.
+# Older Toolbox builds do not acknowledge and may exhaust these bounded retries.
 attempt=1
 while [ "$attempt" -le 5 ]; do
     [ -e "$MODDIR/disable" ] && exit 0
@@ -31,7 +32,7 @@ while [ "$attempt" -le 5 ]; do
     status=$?
     printf '%s attempt=%s status=%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$attempt" "$status" "$output" >> "$LOG_FILE"
     case "$output" in
-        *'Broadcast completed'*) [ "$status" -eq 0 ] && exit 0 ;;
+        *'Broadcast completed: result=202'*) [ "$status" -eq 0 ] && exit 0 ;;
     esac
     attempt=$((attempt + 1))
     sleep 15
