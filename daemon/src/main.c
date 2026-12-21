@@ -26,6 +26,8 @@
 #define SAR0_MODE "/sys/class/leds/sar0/mode_operation"
 #define SAR1_MODE "/sys/class/leds/sar1/mode_operation"
 #define HAPTIC_DURATION "/sys/class/leds/zte_vibrator/duration"
+#define HAPTIC_DURATION_AW "/sys/class/leds/zte_vibrator/duration_aw"
+#define HAPTIC_ACTIVATE_AW "/sys/class/leds/zte_vibrator/activate_aw"
 #define HAPTIC_GAIN "/sys/class/leds/zte_vibrator/gain"
 #define HAPTIC_ACTIVATE "/sys/class/leds/zte_vibrator/activate"
 #define CONFIG_PATH "/data/adb/redmagic_trigger_bridge/config.conf"
@@ -78,6 +80,9 @@ struct bridge {
     bool sar1_grabbed;
     bool touch_grabbed;
     bool haptics_available;
+    bool custom_haptics;
+    const char *pending_haptic_stop;
+    int64_t haptic_stop_at_ms;
     int64_t last_haptic_ms;
     int original_mode[2];
     bool original_mode_valid[2];
@@ -319,52 +324,79 @@ static int64_t monotonic_milliseconds(void) {
            (int64_t)timestamp.tv_nsec / 1000000;
 }
 
+static bool haptic_pair_available(const char *duration, const char *activate) {
+    return access(duration, W_OK) == 0 && access(activate, W_OK) == 0;
+}
+
 static void configure_haptics(struct bridge *bridge) {
     bridge->haptics_available = false;
     bridge->last_haptic_ms = 0;
+    if (!bridge->config.haptics_enabled) return;
+    char fingerprint[PROP_VALUE_MAX] = {0};
+    __system_property_get("ro.build.fingerprint", fingerprint);
+    bridge->custom_haptics = strncmp(fingerprint, "REDMAGIC/NX809J", 15) != 0;
+    bridge->haptics_available =
+        haptic_pair_available(HAPTIC_DURATION, HAPTIC_ACTIVATE) ||
+        haptic_pair_available(HAPTIC_DURATION_AW, HAPTIC_ACTIVATE_AW);
+    log_message(bridge->haptics_available ? "INFO" : "WARN",
+        bridge->haptics_available ?
+        (bridge->custom_haptics ? "haptics: custom ROM, AW preferred, driver gain retained"
+                                : "haptics: stock ROM, legacy preferred") :
+        "trigger haptics unavailable; continuing without feedback");
+}
 
-    if (!bridge->config.haptics_enabled) {
-        return;
-    }
-
-    if (access(HAPTIC_DURATION, W_OK) != 0 ||
-        access(HAPTIC_GAIN, W_OK) != 0 ||
-        access(HAPTIC_ACTIVATE, W_OK) != 0) {
-        log_message(
-            "WARN",
-            "trigger haptics unavailable; continuing without feedback"
-        );
-        return;
-    }
-
-    bridge->haptics_available = true;
+static void stop_haptic(struct bridge *bridge) {
+    if (!bridge->pending_haptic_stop) return;
+    if (!write_text(bridge->pending_haptic_stop, "0\n"))
+        log_message("WARN", "trigger haptic stop write failed");
+    bridge->pending_haptic_stop = NULL;
 }
 
 static void pulse_haptic(struct bridge *bridge) {
     if (!bridge->active || !bridge->config.haptics_enabled ||
-        !bridge->haptics_available) {
-        return;
-    }
+        !bridge->haptics_available) return;
 
     int64_t now = monotonic_milliseconds();
-    if (now < 0 ||
+    if (now < 0 || bridge->pending_haptic_stop ||
         (bridge->last_haptic_ms > 0 &&
-         now - bridge->last_haptic_ms < MINIMUM_HAPTIC_GAP_MS)) {
+         now - bridge->last_haptic_ms < MINIMUM_HAPTIC_GAP_MS)) return;
+
+    const char *durations[] = { HAPTIC_DURATION, HAPTIC_DURATION_AW };
+    const char *activations[] = { HAPTIC_ACTIVATE, HAPTIC_ACTIVATE_AW };
+    // Custom-ROM tests confirmed pulses without modifying gain.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        int index = bridge->custom_haptics ? 1 - attempt : attempt;
+        if (!haptic_pair_available(durations[index], activations[index]) ||
+            !write_number(durations[index], bridge->config.haptic_duration_ms)) continue;
+        if (!bridge->custom_haptics && index == 0 &&
+            !write_number(HAPTIC_GAIN, bridge->config.haptic_gain)) continue;
+        // Once activation is attempted, never replay on another backend.
+        bridge->last_haptic_ms = now;
+        if (!write_text(activations[index], "1\n")) {
+            log_message("WARN", "trigger haptic activation failed");
+            return;
+        }
+        if (bridge->custom_haptics) {
+            int64_t started = monotonic_milliseconds();
+            bridge->pending_haptic_stop = activations[index];
+            bridge->haptic_stop_at_ms = (started < 0 ? now : started) +
+                bridge->config.haptic_duration_ms;
+        }
         return;
     }
-
-    if (!write_number(HAPTIC_DURATION, bridge->config.haptic_duration_ms) ||
-        !write_number(HAPTIC_GAIN, bridge->config.haptic_gain) ||
-        !write_text(HAPTIC_ACTIVATE, "1\n")) {
-        bridge->haptics_available = false;
-        log_message(
-            "WARN",
-            "trigger haptic pulse failed; feedback disabled until reactivation"
-        );
-        return;
-    }
-
     bridge->last_haptic_ms = now;
+    log_message("WARN", "trigger haptic preparation failed; next press may retry");
+}
+
+static int haptic_poll_timeout(struct bridge *bridge) {
+    if (!bridge->pending_haptic_stop) return 250;
+    int64_t now = monotonic_milliseconds();
+    if (now < 0 || now >= bridge->haptic_stop_at_ms) {
+        stop_haptic(bridge);
+        return 250;
+    }
+    int64_t remaining = bridge->haptic_stop_at_ms - now;
+    return remaining < 250 ? (int)remaining : 250;
 }
 
 static bool read_mode(const char *path, int *mode) {
@@ -767,6 +799,7 @@ static void process_touch_input(struct bridge *bridge) {
 }
 
 static void deactivate_bridge(struct bridge *bridge) {
+    stop_haptic(bridge);
     release_contacts(bridge);
     release_physical_contacts(bridge);
 
@@ -952,7 +985,7 @@ int main(void) {
             next_activation_attempt = 0;
         }
 
-        int result = poll(poll_fds, 3, 250);
+        int result = poll(poll_fds, 3, haptic_poll_timeout(&bridge));
         if (result < 0) {
             if (errno == EINTR) {
                 continue;
