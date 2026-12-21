@@ -1,65 +1,22 @@
-# Redmagic Trigger Bridge 0.3.1
+# Redmagic Trigger Bridge 0.3.7
 
-Version 0.3.1 adds validated shoulder-trigger haptics and robust automatic
-rotation detection to the stable merged-touch backend for Redmagic 11 Toolbox.
+Evolution X 12.5 (Android 17) and custom-ROM compatibility update for the REDMAGIC 11 Pro (NX809J). Existing stock REDMAGIC OS behavior remains the preferred native-TGK path in Toolbox.
 
-The daemon now combines the physical Synaptics touchscreen and both capacitive
-shoulder triggers into one protocol-B uinput device while the module backend is
-active. Games receive a single coherent multitouch stream, allowing movement,
-aiming, other screen contacts, and both triggers to operate simultaneously.
+## Changes
 
-## Highlights
-
-- Continuous thumbstick movement while pressing or holding either trigger
-- Two physical fingers and both shoulder triggers at the same time
-- Correct saved L/R target coordinates in landscape
-- No virtual touchscreen or physical input grab while inactive
-- Clean contact release and virtual-device destruction during deactivation
-- Dynamic input discovery with no hard-coded Linux event numbers
-- KernelSU, Magisk, and APatch-compatible module packaging
-- Optional trigger-down vibration using the confirmed NX809J `zte_vibrator`
-  interface
-- Low-latency press-edge pulses with no repeat or release vibration
-- Automatic landscape detection when the vendor `SurfaceOrientation` field is
-  unavailable
-
-## Important fixes since 0.2.0
-
-- Replaced the separate two-slot trigger touchscreen with a merged proxy.
-- Mirrored legacy primary coordinates required by games such as COD Mobile.
-- Matched the physical touchscreen's actual axis capabilities.
-- Prevented stale coordinates when physical slots are reused.
-- Preserved protocol-B slot selection after trigger injection, eliminating the
-  intermittent camera/aim snap seen during simultaneous movement and firing.
-- Corrected the NX809J landscape coordinate transform.
-- Commit trigger contact frames before vibrator I/O so haptics never suppress
-  mapped touch input.
-- Fall back to Android window and display rotation state when the firmware does
-  not expose `SurfaceOrientation` through `dumpsys input`.
-
-## Validation
-
-Validated on a REDMAGIC 11 Pro (`NX809J`) running stock Android 16 with
-KernelSU 3.3.0. The final test included repeated taps, swipes, continuous
-thumbstick movement, independent trigger taps and holds, both triggers, two
-physical fingers plus both triggers, repeated finger replacement, and a
-two-minute combined-input soak. Version 0.3.1 was additionally validated with
-automatic rotation changing from unset to rotation 1, simultaneous haptic and
-mapped trigger actions, held contacts, and uninterrupted physical touch. Trigger
-targets remained correct and no unexpected aim snapping occurred.
+- Use the confirmed AW vibrator sysfs pair on custom ROMs, with legacy fallback before activation; retain stock legacy gain and vibration handling.
+- Schedule custom-ROM haptic stop in the daemon's input poll loop, avoiding sleeps that can interrupt merged touch processing.
+- Support ownership-aware handoff with the NX809J ROM trigger_map service. Prefer the verified merged ROM mapper for compatible hold-only profiles; fall back to the module as requested by Toolbox.
+- Confirm live merged-device state, journal modified ROM properties, and restore the previous service/property ownership on disable, recovery and uninstall.
+- Stop only the identified non-stock ROM mapper when necessary for bridge input ownership; leave stock services untouched. Fail closed when a compatible native mapping cannot be confirmed.
+- Retain the existing merged touchscreen, notification/boot recovery, and optional haptic paths.
 
 ## Installation
 
-Install `Redmagic-Trigger-Bridge-v0.3.1.zip` through KernelSU, Magisk, or
-APatch, then reboot once. Verify the ZIP with the published SHA-256 sidecar.
-Leave the module enabled and allow Redmagic 11 Toolbox to activate it only when
-the module backend is selected for a configured foreground game.
+Flash `Redmagic-Trigger-Bridge-v0.3.7.zip` through KernelSU, Magisk or APatch, verify the SHA-256 sidecar and reboot. Use [Redmagic 11 Toolbox 2.8.6](https://github.com/austineyoung2000/Redmagic-11-Toolbox/releases/tag/v2.8.6) for the ownership-aware mapping selection. No forced global activation is required.
 
-## Compatibility boundary
+## Validation and limitations
 
-This release is restricted to the NX809J hardware interfaces. The forced
-module-backend path is verified on stock firmware. End-to-end automatic
-fallback on an actual custom ROM without native TGK remains unverified. Module
-haptics approximate trigger feedback through the hardware vibrator but do not
-reproduce ZTE's proprietary TGK waveform. Rapid-fire behavior and vendor visual
-effects are not emulated.
+The compatibility-branch CI build passed. The owner verified the custom ROM's physical haptic pair and manually activated bridge feedback; exhaustive physical regression testing of the final module + app pairing on stock and custom ROMs is still pending. Native ROM hold mappings are intentionally a limited adapter, and full proprietary TGK functionality is not emulated.
+
+Credit: IronShing's NX809J `trigger_map` service/property contract, itself credited upstream as a port of Redmagic Trigger Bridge.

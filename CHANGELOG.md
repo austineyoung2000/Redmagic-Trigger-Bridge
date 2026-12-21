@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.7 — 2026-12-21
+
+- Custom-ROM AW haptics with asynchronous stop and stock legacy path retained.
+- Ownership-aware NX809J ROM trigger mapper handoff, live verification and fallback.
+- Restore previously owned services and properties on normal exit and recovery.
+- Compatibility CI passed; final physical regression testing remains pending.
+
 ## 0.3.1 — 2026-09-29
 
 Stable haptic-feedback and automatic-rotation release.
