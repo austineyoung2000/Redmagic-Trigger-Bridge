@@ -90,6 +90,8 @@ done
 
 # Clear stale ownership before Toolbox can request activation this boot.
 rm -f "$ACTIVE_FILE" "$STATE_DIR/ready"
+# Recover any interrupted session before accepting a fresh request.
+sh "$MODDIR/bridge-control.sh" off >> "$LOG_FILE" 2>&1
 
 # Independent from backend ownership: also useful on stock Native TGK.
 sh "$MODDIR/toolbox-boot.sh" &
@@ -108,6 +110,10 @@ while [ ! -e "$STOP_FILE" ]; do
     wait "$bridge_pid"
     status="$?"
     rm -f "$PID_FILE" "$STATE_DIR/ready"
+    # The dead bridge no longer owns evdev. Restore the ROM service before retry.
+    if [ -f "$STATE_DIR/rom-mapper-stopped" ]; then
+        sh "$MODDIR/bridge-control.sh" off >> "$LOG_FILE" 2>&1
+    fi
 
     [ -e "$STOP_FILE" ] && break
     printf '%s daemon exited status=%s; restart in %ss\n' \
