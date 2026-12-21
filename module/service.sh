@@ -89,7 +89,7 @@ done
 [ -e "$STOP_FILE" ] && exit 0
 
 # Clear stale ownership before Toolbox can request activation this boot.
-rm -f "$ACTIVE_FILE"
+rm -f "$ACTIVE_FILE" "$STATE_DIR/ready"
 
 # Independent from backend ownership: also useful on stock Native TGK.
 sh "$MODDIR/toolbox-boot.sh" &
@@ -107,7 +107,7 @@ while [ ! -e "$STOP_FILE" ]; do
     printf '%s\n' "$bridge_pid" > "$PID_FILE"
     wait "$bridge_pid"
     status="$?"
-    rm -f "$PID_FILE"
+    rm -f "$PID_FILE" "$STATE_DIR/ready"
 
     [ -e "$STOP_FILE" ] && break
     printf '%s daemon exited status=%s; restart in %ss\n' \
@@ -119,4 +119,4 @@ done
 
 kill "$rotation_pid" 2>/dev/null
 wait "$rotation_pid" 2>/dev/null
-rm -f "$PID_FILE"
+rm -f "$PID_FILE" "$STATE_DIR/ready"

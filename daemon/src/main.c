@@ -32,6 +32,7 @@
 #define HAPTIC_ACTIVATE "/sys/class/leds/zte_vibrator/activate"
 #define CONFIG_PATH "/data/adb/redmagic_trigger_bridge/config.conf"
 #define ACTIVE_PATH "/data/adb/redmagic_trigger_bridge/active"
+#define READY_PATH "/data/adb/redmagic_trigger_bridge/ready"
 #define NORMALIZED_MAX 10000
 #define DEFAULT_HAPTIC_GAIN 150
 #define DEFAULT_HAPTIC_DURATION_MS 100
@@ -92,6 +93,7 @@ struct bridge {
 
 static volatile sig_atomic_t stop_requested;
 static volatile sig_atomic_t reload_requested;
+static bool virtual_write_failed;
 
 static void handle_stop_signal(int signal_number) {
     (void)signal_number;
@@ -519,7 +521,9 @@ static bool emit_event(int fd, uint16_t type, uint16_t code, int32_t value) {
     event.type = type;
     event.code = code;
     event.value = value;
-    return write(fd, &event, sizeof(event)) == (ssize_t)sizeof(event);
+    bool ok = write(fd, &event, sizeof(event)) == (ssize_t)sizeof(event);
+    if (!ok) virtual_write_failed = true;
+    return ok;
 }
 
 static void select_virtual_slot(struct bridge *bridge, int slot) {
@@ -799,6 +803,7 @@ static void process_touch_input(struct bridge *bridge) {
 }
 
 static void deactivate_bridge(struct bridge *bridge) {
+    unlink(READY_PATH);
     stop_haptic(bridge);
     release_contacts(bridge);
     release_physical_contacts(bridge);
@@ -872,13 +877,17 @@ static bool activate_bridge(struct bridge *bridge) {
     }
 
     if (ioctl(bridge->sar0_fd, EVIOCGRAB, 1) < 0) {
-        log_message("ERROR", "unable to grab SAR0 trigger device");
+        char error[128];
+        snprintf(error, sizeof(error), "unable to grab SAR0 trigger device: %s", strerror(errno));
+        log_message("ERROR", error);
         deactivate_bridge(bridge);
         return false;
     }
     bridge->sar0_grabbed = true;
     if (ioctl(bridge->sar1_fd, EVIOCGRAB, 1) < 0) {
-        log_message("ERROR", "unable to grab SAR1 trigger device");
+        char error[128];
+        snprintf(error, sizeof(error), "unable to grab SAR1 trigger device: %s", strerror(errno));
+        log_message("ERROR", error);
         deactivate_bridge(bridge);
         return false;
     }
@@ -891,7 +900,23 @@ static bool activate_bridge(struct bridge *bridge) {
     bridge->touch_grabbed = true;
 
     bridge->active = true;
+    virtual_write_failed = false;
     configure_haptics(bridge);
+    // Publish only after all exclusive grabs and virtual-device creation succeeded.
+    int ready_fd = open(READY_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    bool ready = false;
+    if (ready_fd >= 0) {
+        char pid[32];
+        int length = snprintf(pid, sizeof(pid), "%ld\n", (long)getpid());
+        ready = length > 0 && (size_t)length < sizeof(pid) &&
+                write(ready_fd, pid, (size_t)length) == length;
+        close(ready_fd);
+    }
+    if (!ready) {
+        log_message("ERROR", "unable to publish bridge readiness");
+        deactivate_bridge(bridge);
+        return false;
+    }
     log_message("INFO", "trigger bridge activated with merged touch proxy");
     return true;
 }
@@ -936,6 +961,7 @@ int main(void) {
         return EXIT_FAILURE;
     }
 
+    unlink(READY_PATH);
     load_config(&bridge.config);
     if (!bridge.config.enabled) {
         log_message("INFO", "bridge disabled by configuration");
@@ -966,10 +992,16 @@ int main(void) {
 
     while (!stop_requested) {
         if (reload_requested) {
-            deactivate_bridge(&bridge);
-            load_config(&bridge.config);
-            next_activation_attempt = 0;
             reload_requested = 0;
+            struct config updated;
+            load_config(&updated);
+            // Duplicate on/reload notifications must not destroy a live touchscreen.
+            if (memcmp(&updated, &bridge.config, sizeof(updated)) != 0 ||
+                access(ACTIVE_PATH, F_OK) != 0) {
+                deactivate_bridge(&bridge);
+            }
+            bridge.config = updated;
+            next_activation_attempt = 0;
         }
 
         bool should_be_active = bridge.config.enabled &&
@@ -1007,6 +1039,12 @@ int main(void) {
         }
         if ((poll_fds[2].revents & POLLIN) != 0) {
             process_touch_input(&bridge);
+        }
+        if (bridge.active && virtual_write_failed) {
+            log_message("ERROR", "virtual input write failed; releasing physical touchscreen");
+            unlink(ACTIVE_PATH);
+            deactivate_bridge(&bridge);
+            virtual_write_failed = false;
         }
     }
 
