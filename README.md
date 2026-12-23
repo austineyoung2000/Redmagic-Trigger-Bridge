@@ -1,10 +1,37 @@
 # Redmagic Trigger Bridge
 
+[![Version](https://img.shields.io/badge/version-0.3.7-red)](https://github.com/austineyoung2000/Redmagic-Trigger-Bridge/releases/tag/v0.3.7)
+![Device](https://img.shields.io/badge/device-RedMagic%2011%20Pro-red)
+![Android](https://img.shields.io/badge/Android-16%20%7C%2017-3DDC84?logo=android&logoColor=white)
+![Root](https://img.shields.io/badge/root-required-orange)
+
 Root companion module for the REDMAGIC 11 Pro (`NX809J`) that converts the
 phone's capacitive shoulder-trigger events into independent multitouch contacts.
 
 The project is intended to provide a trigger backend for Redmagic 11 Toolbox on
 stock firmware and custom ROMs that retain the NX809J vendor and kernel stack.
+
+**Latest release:** [Trigger Bridge v0.3.7](https://github.com/austineyoung2000/Redmagic-Trigger-Bridge/releases/tag/v0.3.7) (`versionCode 19`) · [Companion Toolbox v2.8.6](https://github.com/austineyoung2000/Redmagic-11-Toolbox/releases/tag/v2.8.6)
+
+## Officially supported ROMs
+
+| ROM | Android | Compatibility |
+| --- | --- | --- |
+| Stock RedMagic OS | 16 | Supported; Toolbox prefers native TGK |
+| Evolution X 12.5 | 17 | Supported |
+| **Resurrected Remix** | **17** | **Supported** |
+
+The project maintainer has confirmed Toolbox and Trigger Bridge operation on Evolution X 12.5 and Resurrected Remix on the RedMagic 11 Pro / NX809J. Compatibility remains dependent on the retained hardware interfaces, root access and supported mapping profiles; full proprietary TGK parity is not implied.
+
+## What's new in 0.3.7
+
+- Use the confirmed custom-ROM AW vibrator interface, retaining stock vibration handling.
+- Schedule custom-ROM haptic stop in the input poll loop without interrupting merged touch processing.
+- Coordinate input ownership with the NX809J ROM `trigger_map` service for supported hold-only profiles, using the bridge fallback when requested by Toolbox.
+- Journal and restore modified ROM mapper properties and service ownership during disable, recovery and uninstall; leave stock services untouched.
+- Retain merged touchscreen input, optional haptics, and existing notification/boot recovery.
+
+See [release notes](RELEASE_NOTES.md) for the full change list and known limitations. Thanks to IronShing for the NX809J ROM mapper interface and upstream device research.
 
 ## Hardware confirmed on stock Android 16
 
@@ -59,19 +86,15 @@ The release includes:
 - KernelSU, Magisk, and APatch-compatible packaging;
 - a GitHub Actions build producing a flashable module ZIP.
 
-The automatic fallback path is implemented in Redmagic 11 Toolbox, but it has
-not yet been exercised end to end on a custom ROM that lacks native TGK. The
-merged input engine itself is verified on stock firmware by forcing Toolbox to
-select the module backend.
+The Toolbox and companion module are confirmed working on the supported NX809J custom ROMs listed above. The current pairing coordinates the ROM mapper and Bridge ownership, while retaining the stock native-first TGK path. The detailed merged-input stress tests above were performed on stock firmware; comprehensive per-feature regression testing across custom ROM builds remains recommended.
 
 ## Installation
 
-1. Download `Redmagic-Trigger-Bridge-v0.3.1.zip` from the GitHub release.
+1. Download [`Redmagic-Trigger-Bridge-v0.3.7.zip`](https://github.com/austineyoung2000/Redmagic-Trigger-Bridge/releases/tag/v0.3.7) from the current GitHub release.
    Verify it against the adjacent `.sha256` file.
 2. Install it from KernelSU, Magisk, or APatch.
 3. Reboot once.
-4. Leave the module enabled. Redmagic 11 Toolbox activates it only when native
-   TGK is unavailable and a configured game owns the foreground.
+4. Install or update [Redmagic 11 Toolbox v2.8.6](https://github.com/austineyoung2000/Redmagic-11-Toolbox/releases/tag/v2.8.6) and leave the module enabled. Toolbox selects the appropriate backend for the configured foreground game: stock native TGK, the compatible ROM mapper for supported profiles, or Trigger Bridge fallback.
 
 Do not manually activate the bridge during normal Toolbox use. The module
 manager action button and `bridge-control.sh` commands are retained for
@@ -82,6 +105,7 @@ diagnostics and development testing.
 - Device support is intentionally restricted to `NX809J`.
 - Stock firmware continues to use native TGK when that backend applies and
   verifies successfully.
+- Evolution X 12.5 and Resurrected Remix (Android 17) are officially supported on the NX809J with the matching Toolbox and Bridge releases.
 - A custom ROM must retain the NX809J SAR input devices, writable trigger-mode
   nodes, the Synaptics touchscreen input description, `/dev/uinput`, and SELinux
   access compatible with its root implementation.
